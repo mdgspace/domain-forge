@@ -2,7 +2,7 @@ import { assertEquals, assertStringIncludes } from "https://deno.land/std@0.224.
 
 const script = await Deno.readTextFile(new URL("../shell_scripts/container.sh", import.meta.url));
 // Execute the port check from the deploy script without running a deployment.
-const portCheck = script.slice(script.indexOf('declared="$('), script.indexOf("# Safety net:"));
+const portCheck = script.slice(script.indexOf('declared="$('), script.indexOf("# Disable the old route"));
 
 for (const { name, declared, warning } of [
   { name: "stale EXPOSE metadata", declared: "80/tcp ", warning: true },

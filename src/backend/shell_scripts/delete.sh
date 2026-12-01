@@ -1,19 +1,22 @@
 #!/bin/bash
+set -euo pipefail
 
-# This script takes in 3 command line arguments
+if [ "$#" -ne 1 ] || [[ ! "$1" =~ ^[a-zA-Z0-9_.-]+$ ]]; then
+    echo "Usage: $0 container_name" >&2
+    exit 1
+fi
+name=$1
 
-# Check if the number of arguments is correct
-id -u
-
-# Assign the arguments to variables
-arg1=$1
-
-echo "Deleting... $arg1"
-
-sudo rm /etc/nginx/sites-available/$1.conf
-sudo rm /etc/nginx/sites-enabled/$1.conf
-sudo docker stop $1
-sudo docker rm $1
-sudo docker rmi $1
-
+# Keep the saved route as a port reservation until nginx stops forwarding.
+sudo rm -f -- "/etc/nginx/sites-enabled/$name.conf" "/etc/nginx/sites-enabled/$name"
+sudo nginx -t
 sudo systemctl reload nginx
+sudo rm -f -- "/etc/nginx/sites-available/$name.conf" "/etc/nginx/sites-available/$name"
+
+# URL/PORT mappings and already removed containers need no Docker cleanup.
+container_names="$(sudo docker ps -a --format '{{.Names}}')"
+if printf '%s\n' "$container_names" | grep -Fxq -- "$name"; then
+    sudo docker stop -- "$name"
+    sudo docker rm -- "$name"
+    sudo docker rmi -- "$name"
+fi
