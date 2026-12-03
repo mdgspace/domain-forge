@@ -265,8 +265,7 @@ export function getUnhealthyReason(
 ): string {
     const reasons: string[] = [];
 
-    // Same thresholds isUnhealthy() uses (env-overridable), so the dashboard
-    // reason can never disagree with the health verdict.
+    // Use the same thresholds as isUnhealthy().
     if (c.cpuPercent > thresholds.maxCpuPercent) reasons.push(`High CPU (${c.cpuPercent.toFixed(1)}%)`);
     if (c.memoryPercent > thresholds.maxMemoryPercent) reasons.push(`High Memory (${c.memoryPercent.toFixed(1)}%)`);
     if (c.restartCount > thresholds.maxRestartCount) reasons.push(`Many restarts (${c.restartCount})`);

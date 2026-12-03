@@ -33,7 +33,6 @@ export function startHealthMonitor(): void {
     isRunning = true;
 
     checkContainerHealth();
-    // No cached handle: the monitor runs for the process lifetime.
     setInterval(checkContainerHealth, HEALTH_CHECK_INTERVAL);
 }
 

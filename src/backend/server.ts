@@ -199,9 +199,7 @@ startStatusWatcher();
 // Start log cleanup scheduler
 startLogCleanup();
 
-// Publish the Grafana JWKS on startup so the Grafana JWT auth module can
-// verify tokens (previously done via a side effect of importing jwt.ts,
-// which also ran during test imports and scattered key artifacts).
+// Publish the public key set before accepting Grafana login requests.
 await syncGrafanaJwks();
 
 app.listen({ port: PORT });

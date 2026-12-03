@@ -9,7 +9,7 @@
 logs
 *.log
 
-# Runtime artifacts (verify before removing these lines)
+# Runtime artifacts
 docker/named_pipe/nohup.out
 docker/named_pipe/pipe
 docker/named_pipe/.deploy.lock

@@ -2,10 +2,8 @@ import { create, verify } from "../dependencies.ts";
 import { computeApiKeySignature } from "./apiKeyGen.ts";
 import { fromFileUrl } from "https://deno.land/std@0.224.0/path/mod.ts";
 
-// Anchor Grafana JWT key paths to the repo root so they resolve identically
-// regardless of the process CWD (previously these were CWD-relative, which made
-// `deno task test` fail lookups and scatter jwt/ artifacts outside docker/).
-// Order matters: /hostpipe/jwt (container mount) is always preferred.
+// Resolve local key paths independently of the working directory.
+// Prefer the shared container mount when loading existing keys.
 const repoRoot = fromFileUrl(new URL("../../..", import.meta.url));
 const GRAFANA_JWT_DIRS = [
   "/hostpipe/jwt",
@@ -84,8 +82,7 @@ try {
         await Deno.writeTextFile(`${dir}/private_key.json`, JSON.stringify(privJwk, null, 2));
         await Deno.writeTextFile(`${dir}/public_key.json`, JSON.stringify(pubJwk, null, 2));
       } catch (_e) {
-        // Intentionally ignored: this dir simply isn't writable in the
-        // current environment; the other candidate dirs cover the need.
+        // Some candidate directories may be unavailable or read-only.
       }
     }
   }
@@ -110,8 +107,7 @@ export async function syncGrafanaJwks(dirs: readonly string[] = GRAFANA_JWT_DIRS
     };
 
     const jwksJson = JSON.stringify(jwks, null, 2);
-    // Write to all target directories (defaults to GRAFANA_JWT_DIRS; tests
-    // pass their own isolated temp dirs so tracked key files are never touched)
+    // Publish to each configured key directory.
     for (const dir of dirs) {
       try {
         await Deno.mkdir(dir, { recursive: true });
@@ -145,10 +141,7 @@ function getUserRole(userId: string): "superadmin" | "user" {
   return isSuperAdmin(userId) ? "superadmin" : "user";
 }
 
-// Single source of truth for the per-user Grafana org naming convention.
-// `isSuper` is an optional override because the JWT path additionally trusts
-// a "superadmin" role claim (see createGrafanaJWT); without it, superadmin
-// status is derived from the admin/superadmin lists alone.
+// JWT creation can supply superadmin status from the verified role claim.
 export function getTenantOrgName(userId: string, isSuper?: boolean): string {
   if (isSuper ?? isSuperAdmin(userId)) {
     return "Main Org.";
@@ -174,7 +167,7 @@ async function createJWT(provider: string, githubId: string, ttlSeconds = 7 * 24
   return token;
 }
 
-// Default Grafana embed JWT expiry reduced to 300 seconds (5 minutes) for short-lived embed security
+// Grafana embed tokens expire after five minutes by default.
 async function createGrafanaJWT(
   userId: string,
   role: string,
@@ -222,7 +215,7 @@ function decodePayload(encodedPayload: string): string {
 
 async function decodeApiKey(apiKey: string): Promise<string> {
   const parts = apiKey.split(".");
-  // Require strictly 4 parts with valid HMAC signature (P1-1: No unsigned legacy fallback)
+  // Require four parts and a valid HMAC signature.
   if (parts.length === 4) {
     const [datePart, encodedPayload, randomPart, signature] = parts;
     const base = `${datePart}.${encodedPayload}.${randomPart}`;

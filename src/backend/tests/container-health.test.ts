@@ -23,16 +23,13 @@ import {
 } from "../utils/container-health.ts";
 import { calculateCooldown } from "../health-monitor.ts";
 
-// Thresholds identical to production's DEFAULT_THRESHOLDS; passed explicitly
-// so assertions don't change when MAX_*_THRESHOLD env vars are set for tests.
+// Explicit thresholds keep these tests independent of environment overrides.
 const THRESHOLDS: HealthThresholds = {
     maxCpuPercent: 90,
     maxMemoryPercent: 85,
     maxRestartCount: 5,
 };
 
-// Stats factory: every isUnhealthy case varies only its overrides.
-// Production stats do not yet populate restart counts or exited/unhealthy states.
 function makeStats(overrides: Partial<ContainerStats> = {}): ContainerStats {
     return {
         containerId: "abc",
@@ -90,8 +87,6 @@ Deno.test("parseStep - parses all valid steps", () => {
 });
 
 Deno.test("isUserContainer - allows user containers", () => {
-    // Production uses anchored patterns (^df_.*|docker[-_]df_.*|domain[-_]forge[-_].*|k8s_.*|<service>[-_]\d+?),
-    // NOT substring matching — assertions here reflect actual production behavior.
     assertEquals(isUserContainer("my-app"), true);
     assertEquals(isUserContainer("user-project"), true);
     assertEquals(isUserContainer("test123-app"), true);
@@ -107,10 +102,7 @@ Deno.test("isUserContainer - blocks system containers", () => {
     assertEquals(isUserContainer("df_alloy"), false);
     assertEquals(isUserContainer("df_grafana"), false);
     assertEquals(isUserContainer("docker-df_backend-1"), false);
-    // Production's anchored service pattern matches "traefik", "traefik-1" etc.
-    // but NOT doubled compose names like "traefik-traefik-1" — these two
-    // assertions document current behavior (candidates for a regex hardening
-    // pass together with the B1/B2 wiring if false positives appear).
+    // Doubled service names do not match the anchored system-container pattern.
     assertEquals(isUserContainer("traefik-traefik-1"), true);
     assertEquals(isUserContainer("caddy-caddy-1"), true);
     assertEquals(isUserContainer("1f776d48c327"), false); // hex container IDs excluded
@@ -134,10 +126,10 @@ Deno.test("isUserContainer - permits unusual but valid names", () => {
 
 Deno.test("isUnhealthy - threshold cases (CPU, memory, restarts, status)", () => {
     const cases: Array<[Partial<ContainerStats>, boolean]> = [
-        [{}, false], // healthy baseline: cpu 50 / mem 50 / 0 restarts / running
-        [{ cpuPercent: 95 }, true],      // over CPU threshold (90)
-        [{ memoryPercent: 92 }, true],   // over memory threshold (85)
-        [{ restartCount: 10 }, true],    // over restart threshold (5)
+        [{}, false],
+        [{ cpuPercent: 95 }, true],
+        [{ memoryPercent: 92 }, true],
+        [{ restartCount: 10 }, true],
         [{ status: 'unhealthy' }, true],
         [{ status: 'exited' }, true],
         [{ status: 'unknown' }, false],  // unknown alone is not unhealthy
@@ -201,7 +193,7 @@ Deno.test("getUnhealthyReason - reports each threshold violation", () => {
     assert(multi.includes("High Memory"));
     assert(multi.includes("Many restarts"));
 
-    assertEquals(reason({}), "Unknown"); // healthy container -> empty reasons
+    assertEquals(reason({}), "Unknown");
 });
 
 Deno.test("getRestartCount - returns 0 for unknown container", () => {

@@ -21,7 +21,6 @@ export function startLogCleanup(): void {
 
   isRunning = true;
 
-  // No cached handle: the scheduler lives for the process lifetime.
   setTimeout(() => runCleanup(), 10_000);
   setInterval(() => runCleanup(), CLEANUP_INTERVAL_MS);
 }

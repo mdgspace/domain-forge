@@ -30,9 +30,7 @@ import { authenticateRequest } from "../utils/auth-helper.ts";
 import { type Context } from "../dependencies.ts";
 import { generateAlloyConfig, sanitizeRiverIdentifier } from "../utils/alloy-provisioner.ts";
 
-// Repo root anchored via module URL so paths work no matter which CWD the
-// tests are run from (previously CWD-relative reads scattered artifacts and
-// the compose-config test only passed when run from the repo root).
+// Resolve fixtures independently of the test working directory.
 const repoRoot = fromFileUrl(new URL("../../..", import.meta.url));
 
 // ==========================================
@@ -373,8 +371,7 @@ Deno.test("authenticateRequest - extracts and verifies Bearer header auth strict
 // 10. JWKS Key Generation and Synchronization
 // ==========================================
 Deno.test("jwt - syncGrafanaJwks writes valid RSA JWKS to target directory", async () => {
-  // Write to an isolated temp dir so tests never touch the tracked jwt files
-  // under docker/ (pre-existing footgun: tests used to overwrite jwks.json).
+// Keep test keys separate from application keys.
   const targetDir = await Deno.makeTempDir();
   try {
     await syncGrafanaJwks([targetDir]);
@@ -393,7 +390,7 @@ Deno.test("jwt - syncGrafanaJwks writes valid RSA JWKS to target directory", asy
 });
 
 // ==========================================
-// 10. Dynamic Alloy Config Generation (Option A)
+// Dynamic Alloy configuration
 // ==========================================
 Deno.test("alloy-provisioner - generates tenant-specific metric relabel and remote_write blocks", () => {
   const config = generateAlloyConfig(["alice", "bob"]);
