@@ -167,7 +167,7 @@
 
       <!-- Modals rendered at container root level -->
       <modal v-show="showModal" @close-modal="showModal = false" />
-      <deletemodal v-show="showDeleteModal" @close-modal="showDeleteModal = false" :selectedItem="selectedItem" />
+      <deletemodal v-if="showDeleteModal" @close-modal="showDeleteModal = false" :selectedItem="selectedItem" />
       <LogsModal v-if="showLogsModal" :subdomain="selectedItem?.subdomain" :user="user" @close-modal="showLogsModal = false" />
       <ApiKeyModal v-show="showApiKeyModal" :apiKey="apiKey" @close-modal="showApiKeyModal = false" />
     </div>
@@ -760,6 +760,9 @@ nav {
   color: #b91c1c;
 }
 .status-failed .badge-point { background-color: #ef4444; }
+
+.status-stopped { background: rgba(148, 163, 184, 0.12); color: #94a3b8; }
+.status-stopping, .status-restarting { color: #f59e0b; }
 
 .status-pending {
   background-color: #f1f5f9;

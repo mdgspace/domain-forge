@@ -1,4 +1,5 @@
 #!/bin/bash
+set -euo pipefail
 
 # This script takes in 1 command line argument (the container name)
 
@@ -15,6 +16,12 @@ if [[ ! "$arg1" =~ ^[a-zA-Z0-9_.-]+$ ]]; then
     exit 1
 fi
 
+status_dir="$(pwd)/status"
+mkdir -p "$status_dir"
+status_file="$status_dir/$arg1.status"
+trap 'echo "FAILED" > "$status_file"' ERR
+echo "RESTARTING" > "$status_file"
+
 echo "Restarting... $arg1"
 
 sudo docker restart -- "$arg1"
@@ -29,4 +36,7 @@ if [ ! -L "/etc/nginx/sites-enabled/$arg1" ] && [ ! -f "/etc/nginx/sites-enabled
     sudo ln -s -- "/etc/nginx/sites-available/$arg1" "/etc/nginx/sites-enabled/$arg1"
 fi
 
+sudo nginx -t
 sudo systemctl reload nginx
+
+printf '%s\n' "READY" > "$status_file"

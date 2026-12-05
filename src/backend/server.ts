@@ -26,11 +26,11 @@ import {
 import { startHealthMonitor } from "./health-monitor.ts";
 import { startLogCleanup } from "./log-cleanup.ts";
 import { startStatusWatcher, streamStatuses } from "./status-stream.ts";
-import { createGrafanaJWT, getUserRole, isSuperAdmin } from "./utils/jwt.ts";
+import { ensureTenantGrafanaOrg, reconcileGrafanaUsers } from "./utils/grafana-provisioner.ts";
+import { createGrafanaJWT, getUserRole, isSuperAdmin, getTenantOrgName, syncGrafanaJwks } from "./utils/jwt.ts";
 import { logger, requestLoggerMiddleware } from "./utils/logger.ts";
 import { getSystemLogs } from "./utils/log-service.ts";
 import { authenticateRequest } from "./utils/auth-helper.ts";
-import { ensureTenantGrafanaOrg, getTenantOrgName } from "./utils/grafana-provisioner.ts";
 import { syncAlloyConfig } from "./utils/alloy-provisioner.ts";
 
 const router = new Router();
@@ -75,12 +75,15 @@ app.use(async (ctx: Context, next) => {
 app.use(Session.initMiddleware());
 app.use(requestLoggerMiddleware);
 
+let grafanaReady = false;
+
 async function getGrafanaTokenHandler(ctx: Context): Promise<void> {
   const auth = await authenticateRequest(ctx);
   if (!auth) {
     ctx.throw(401, "Unauthorized");
   }
   const author = auth.user;
+  if (!grafanaReady) ctx.throw(503, "Grafana tenant reconciliation is unavailable.");
   const subdomain = ctx.request.url.searchParams.get("subdomain");
 
   // If a specific subdomain was requested by a non-superadmin, verify ownership
@@ -95,13 +98,15 @@ async function getGrafanaTokenHandler(ctx: Context): Promise<void> {
   const orgName = getTenantOrgName(author);
 
   // Ensure dedicated Grafana Organization and tenant datasources exist
-  await ensureTenantGrafanaOrg(author, subdomain || undefined);
+  const orgId = await ensureTenantGrafanaOrg(author, subdomain || undefined);
+  if (orgId === null) ctx.throw(503, "Grafana tenant provisioning is unavailable.");
 
   const grafanaJwt = await createGrafanaJWT(author, role, subdomain || undefined);
   ctx.response.body = {
     token: grafanaJwt,
     role,
     org: orgName,
+    orgId,
     user: author,
   };
 }
@@ -179,8 +184,8 @@ const allowedOrigins = isProd
 app.use(
   oakCors({
     origin: allowedOrigins,
-    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "Accept", "X-Requested-With", "X-Auth-Provider"],
+    methods: ["GET", "POST", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "Accept", "X-Auth-Provider"],
     credentials: true,
   }),
 );
@@ -198,6 +203,21 @@ startStatusWatcher();
 
 // Start log cleanup scheduler
 startLogCleanup();
+
+// Publish the public key set before accepting Grafana login requests.
+await syncGrafanaJwks();
+async function initializeGrafana(): Promise<void> {
+  try {
+    await reconcileGrafanaUsers();
+    grafanaReady = true;
+  } catch (error) {
+    logger.warn("Grafana tenant reconciliation failed; retrying in 10 seconds", {
+      error: (error as Error).message,
+    });
+    setTimeout(initializeGrafana, 10000);
+  }
+}
+void initializeGrafana();
 
 app.listen({ port: PORT });
 console.log("Listening...");

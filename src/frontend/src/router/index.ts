@@ -12,8 +12,8 @@ import { check_jwt } from "../utils/authorize.ts";
 
 // Auth guard for protected routes
 async function authGuard(
-  to: RouteLocationNormalized,
-  from: RouteLocationNormalized,
+  _to: RouteLocationNormalized,
+  _from: RouteLocationNormalized,
   next: NavigationGuardNext,
 ) {
   if (
@@ -25,7 +25,6 @@ async function authGuard(
       localStorage.getItem("JWTUser")!,
       localStorage.getItem("provider")!,
     );
-    console.log(user);
     if (user == "") next({ name: "Login" });
     else next();
   }
