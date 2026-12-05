@@ -43,8 +43,8 @@ export async function getContainerHealth(ctx: Context): Promise<void> {
     }
 
     const total = visibleContainers.length;
-    const healthy = visibleContainers.filter(c => !isUnhealthy(c)).length;
-    const unhealthy = total - healthy;
+    const healthy = visibleContainers.filter(c => c.status !== 'stopped' && !isUnhealthy(c)).length;
+    const unhealthy = visibleContainers.filter(c => isUnhealthy(c)).length;
 
     ctx.response.body = {
         total,
@@ -59,7 +59,7 @@ export async function getContainerHealth(ctx: Context): Promise<void> {
             memoryUsageMB: Math.round((c.memoryUsage / (1024 * 1024)) * 100) / 100,
             restartCount: getRestartCount(c.name),
             stopCount: getStopCount(c.name),
-            isHealthy: !isUnhealthy(c),
+            isHealthy: c.status !== 'stopped' && !isUnhealthy(c),
             lastUpdated: c.lastUpdated.toISOString(),
         })),
     };
@@ -124,8 +124,8 @@ export async function getHealthDashboard(ctx: Context): Promise<void> {
     }
 
     const total = visibleContainers.length;
-    const healthy = visibleContainers.filter(c => !isUnhealthy(c)).length;
-    const unhealthy = total - healthy;
+    const healthy = visibleContainers.filter(c => c.status !== 'stopped' && !isUnhealthy(c)).length;
+    const unhealthy = visibleContainers.filter(c => isUnhealthy(c)).length;
 
     ctx.response.body = {
         overview: {

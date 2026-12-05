@@ -25,7 +25,6 @@ async function authGuard(
       localStorage.getItem("JWTUser")!,
       localStorage.getItem("provider")!,
     );
-    console.log(user);
     if (user == "") next({ name: "Login" });
     else next();
   }

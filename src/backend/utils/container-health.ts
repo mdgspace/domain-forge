@@ -1,5 +1,6 @@
 import { isSuperAdmin, getAdmins, getSuperAdmins } from "./jwt.ts";
 import { getAllTenantsWithSubdomains, getSubdomainOwner } from "../db.ts";
+import { isValidSubdomain } from "./subdomain.ts";
 
 export interface ContainerStats {
     containerId: string;
@@ -14,7 +15,7 @@ export interface ContainerStats {
     lastUpdated: Date;
 }
 
-export type ContainerStatus = 'running' | 'exited' | 'paused' | 'unhealthy' | 'unknown';
+export type ContainerStatus = 'running' | 'exited' | 'paused' | 'unhealthy' | 'unknown' | 'stopped';
 
 export interface TimeRange {
     step: TimeStep;
@@ -200,16 +201,30 @@ export async function getAllContainerStats(user?: string): Promise<ContainerStat
         }
     }
 
-    return Array.from(statsMap.values()).map(stats => ({
+    const tenants = await getAllTenantsWithSubdomains();
+    const names = user && !isSuperAdmin(user) ? (tenants[user] || []) : Object.values(tenants).flat();
+    // Stopped containers disappear from telemetry after its scrape window expires.
+    for (const name of names) {
+        if (!isValidSubdomain(name)) continue;
+        try {
+            if ((await Deno.readTextFile(`/hostpipe/status/${name}.status`)).trim() === "STOPPED") {
+                statsMap.set(name, { name, subdomain: name, status: "stopped" });
+            }
+        } catch (error) {
+            if (!(error instanceof Deno.errors.NotFound)) throw error;
+        }
+    }
+    const deployments = new Set(names);
+    return Array.from(statsMap.values()).filter(stats => deployments.has(stats.name || '')).map(stats => ({
         containerId: stats.containerId || stats.name || '',
         name: stats.name || '',
-        subdomain: stats.subdomain || '',
+        subdomain: stats.subdomain || stats.name || '',
         cpuPercent: stats.cpuPercent || 0,
         memoryUsage: stats.memoryUsage || 0,
         memoryLimit: stats.memoryLimit || 0,
         memoryPercent: stats.memoryPercent || 0,
         restartCount: stats.restartCount || 0,
-        status: determineStatus(stats),
+        status: stats.status || determineStatus(stats),
         lastUpdated: stats.lastUpdated || now,
     }));
 }
@@ -286,7 +301,7 @@ export async function getHealthSummary(user?: string): Promise<{
 
     return {
         total: containers.length,
-        healthy: containers.length - unhealthyCount,
+        healthy: containers.filter(c => c.status !== 'stopped' && !isUnhealthy(c)).length,
         unhealthy: unhealthyCount,
         containers,
     };

@@ -182,7 +182,7 @@
               <div class="stat-item">
                 <span class="stat-label">State</span>
                 <span class="stat-number" :class="container.isHealthy ? 'text-success' : 'text-danger'">
-                  {{ container.isHealthy ? 'Passing' : 'Failing' }}
+                  {{ container.status === 'stopped' ? 'Stopped' : (container.isHealthy ? 'Passing' : 'Failing') }}
                 </span>
               </div>
             </div>
@@ -234,7 +234,7 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, ref, onMounted } from 'vue';
+import { defineComponent, ref, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import LogsModal from './LogsModal.vue';
 
@@ -269,6 +269,7 @@ export default defineComponent({
     const username = ref<string>('');
     const showLogsModal = ref(false);
     const selectedLogSubdomain = ref('');
+    const requests = new AbortController();
 
     const BACKEND_URL = import.meta.env.VITE_APP_BACKEND || 'http://localhost:7000';
 
@@ -295,28 +296,33 @@ export default defineComponent({
           method: 'POST',
           headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
           body: JSON.stringify({ jwt_token: token, provider }),
+          signal: requests.signal,
         });
         const data = await resp.json();
+        if (requests.signal.aborted) return;
         if (data.user && data.user !== 'not verified') {
           username.value = data.user;
         } else {
           router.push('/login');
         }
       } catch (error) {
+        if (requests.signal.aborted) return;
         console.error('Failed to verify JWT:', error);
         router.push('/login');
       }
     };
 
     const fetchHealth = async () => {
-      if (!username.value) return;
+      if (!username.value || requests.signal.aborted) return;
 
       loading.value = true;
       try {
         const response = await fetch(`${BACKEND_URL}/health?user=${encodeURIComponent(username.value)}`, {
           headers: getAuthHeaders(),
+          signal: requests.signal,
         });
         const data = await response.json();
+        if (requests.signal.aborted) return;
         
         containers.value = data.containers || [];
         summary.value = {
@@ -328,6 +334,7 @@ export default defineComponent({
             : 100,
         };
       } catch (error) {
+        if (requests.signal.aborted) return;
         console.error('Failed to fetch health data:', error);
       } finally {
         loading.value = false;
@@ -374,7 +381,7 @@ export default defineComponent({
 
         const host = window.location.hostname;
         const port = import.meta.env.VITE_APP_GRAFANA_PORT || '3000';
-        const url = `http://${host}:${port}/d/container-telemetry?var-subdomain=${encodeURIComponent(subdomain)}&auth_token=${encodeURIComponent(data.token)}&kiosk=tv`;
+        const url = `http://${host}:${port}/d/container-telemetry?orgId=${encodeURIComponent(data.orgId)}&var-subdomain=${encodeURIComponent(subdomain)}&auth_token=${encodeURIComponent(data.token)}&kiosk=tv`;
 
         window.open(url, '_blank');
       } catch (err) {
@@ -461,9 +468,14 @@ export default defineComponent({
       }
     };
 
-    onMounted(async () => {
-      await fetchUsername();
-      fetchHealth();
+    let refreshTimer: ReturnType<typeof setInterval> | undefined;
+    onMounted(() => {
+      void fetchUsername().then(fetchHealth);
+      refreshTimer = setInterval(fetchHealth, 5000);
+    });
+    onUnmounted(() => {
+      clearInterval(refreshTimer);
+      requests.abort();
     });
 
     return {
