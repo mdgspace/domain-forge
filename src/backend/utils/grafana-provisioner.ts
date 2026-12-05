@@ -50,6 +50,62 @@ async function upsertDatasource(
   }
 }
 
+async function updateGrafanaUser(userId: string, orgId: number): Promise<void> {
+  const headers = { "Authorization": getAdminAuthHeader(), "Content-Type": "application/json" };
+  const request = async (path: string, method = "GET", body?: unknown, allowed: number[] = []) => {
+    const response = await fetch(`${GRAFANA_URL}${path}`, {
+      method, headers,
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok && !allowed.includes(response.status)) throw new Error(`Grafana ${method} ${path} failed (${response.status})`);
+    return response;
+  };
+  const lookupPath = `/api/users/lookup?loginOrEmail=${encodeURIComponent(userId)}`;
+  let lookup = await request(lookupPath, "GET", undefined, [404]);
+  if (lookup.status === 404) {
+    // Another request may have created this user after the lookup.
+    await request("/api/admin/users", "POST", {
+      login: userId, email: userId.includes("@") ? userId : `${userId}@domain-forge.local`,
+      password: crypto.randomUUID(), OrgId: orgId,
+    }, [412]);
+    lookup = await request(lookupPath);
+  }
+  const user = await lookup.json() as { id: number; login: string; isGrafanaAdmin?: boolean };
+  if (user.login.toLowerCase() !== userId.toLowerCase()) throw new Error("Grafana login does not match requested identity");
+  const isSuper = getTenantOrgName(userId) === "Main Org.";
+  if (user.isGrafanaAdmin && !isSuper) throw new Error("Refusing to assign a server administrator to a tenant");
+  const memberships = await (await request(`/api/users/${user.id}/orgs`)).json() as Array<{ orgId: number }>;
+  const role = isSuper ? "Admin" : "Viewer";
+  if (!memberships.some((org) => org.orgId === orgId)) {
+    await request(`/api/orgs/${orgId}/users`, "POST", { loginOrEmail: user.login, role });
+  } else {
+    await request(`/api/orgs/${orgId}/users/${user.id}`, "PATCH", { role });
+  }
+  await request(`/api/users/${user.id}/using/${orgId}`, "POST");
+  // Existing JWT users may still have the default shared organization.
+  if (!isSuper && orgId !== 1 && memberships.some((org) => org.orgId === 1)) {
+    await request(`/api/orgs/1/users/${user.id}`, "DELETE");
+  }
+}
+
+/** Repair memberships created by Grafana's previous automatic JWT signup. */
+export async function reconcileGrafanaUsers(): Promise<void> {
+  for (let page = 1; ; page++) {
+    const response = await fetch(`${GRAFANA_URL}/api/users?perpage=100&page=${page}`, {
+      headers: { Authorization: getAdminAuthHeader() }, signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) throw new Error(`Grafana user reconciliation failed (${response.status})`);
+    const users = await response.json() as Array<{ login: string; isAdmin: boolean; authLabels?: string[] }>;
+    for (const user of users) {
+      if (!user.isAdmin && user.authLabels?.includes("JWT")) {
+        if (await ensureTenantGrafanaOrg(user.login) === null) throw new Error("Could not isolate Grafana user");
+      }
+    }
+    if (users.length < 100) break;
+  }
+}
+
 /**
  * Ensures a dedicated Grafana Organization exists with tenant-isolated
  * Mimir & Loki datasources (configured with X-Scope-OrgID HTTP headers) and pre-seeded dashboards.
@@ -131,6 +187,7 @@ export async function ensureTenantGrafanaOrg(userId: string, subdomain?: string)
         editable: false,
       });
 
+      await updateGrafanaUser(userId, 1);
       return 1;
     }
 
@@ -251,6 +308,7 @@ export async function ensureTenantGrafanaOrg(userId: string, subdomain?: string)
       // Non-fatal if dashboard file not found in current path
     }
 
+    await updateGrafanaUser(userId, orgId);
     return orgId;
   } catch (error) {
     console.warn(`[GrafanaProvisioner] Error ensuring tenant org for ${userId}:`, error);

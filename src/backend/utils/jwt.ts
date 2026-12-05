@@ -8,8 +8,6 @@ const repoRoot = fromFileUrl(new URL("../../..", import.meta.url));
 const GRAFANA_JWT_DIRS = [
   "/hostpipe/jwt",
   `${repoRoot}/docker/named_pipe/jwt`,
-  `${repoRoot}/docker/grafana/jwt`,
-  "/etc/grafana/jwt",
 ];
 
 const isProd = Deno.env.get("DENO_ENV") === "production";

@@ -313,7 +313,7 @@ async function performSyncAlloyConfig(additionalTenants: string[] = []): Promise
 
   const configContent = generateAlloyConfig(knownTenants);
 
-  // Both paths refer to the config mounted by the Alloy container.
+  // Use the shared mount in Docker, or the host path when run from the repo root.
   const targetPaths = [
     "/hostpipe/alloy/config.alloy",
     "docker/named_pipe/alloy/config.alloy",
