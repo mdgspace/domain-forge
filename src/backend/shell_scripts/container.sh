@@ -1,5 +1,6 @@
 #!/bin/bash
 set -o pipefail
+SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PORT_MIN=8010
 PORT_MAX=8099
 flag=$1
@@ -22,13 +23,10 @@ STATUS_FILE="$STATUS_DIR/$name.status"
 # We use tee to still see logs in the console
 exec > >(tee -a "$LOG_FILE") 2>&1
 
-# Serialize host-side deployments, including callers outside the FIFO listener.
-exec 9>"$SCRIPT_CWD/.deploy.lock"
-flock -x 9 || exit 1
-
 echo "DEPLOYING" > "$STATUS_FILE"
 
 replacement_started=false
+replacement_created=false
 route_disabled=false
 
 # Mark failed deployments and remove their temporary files.
@@ -40,10 +38,17 @@ cleanup_temp_files() {
 error_handler() {
     echo "FAILED" > "$STATUS_FILE"
     cleanup_temp_files
+    # Remove a failed replacement before removing its route.
+    if [ "$replacement_created" = true ]; then
+        if ! sudo docker rm -f "$name"; then
+            echo "WARN: could not remove replacement; keeping its saved route" >&2
+            exit 1
+        fi
+    fi
     # After replacement starts, the old route may point at a recycled port.
     if [ "$replacement_started" = true ]; then
         ps_out=""
-    elif ! ps_out="$(sudo docker ps --format '{{.Names}}' 2>/dev/null)"; then
+    elif ! ps_out="$(sudo docker ps -a --format '{{.Names}}' 2>/dev/null)"; then
         echo "WARN: docker ps failed; keeping nginx confs for $name" >&2
         exit 1
     fi
@@ -64,8 +69,30 @@ error_handler() {
 }
 trap 'error_handler' ERR
 
+# Missing or malformed ports shift the positional arguments and break the
+# deployment, so reject them before cloning, building, or changing routes.
+if ! [[ "$exp_port" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: container port must be a whole number between 1 and 65535 (got '${exp_port}')" >&2
+    error_handler
+fi
+port_number=$((10#$exp_port))
+if (( port_number < 1 || port_number > 65535 )); then
+    echo "ERROR: container port must be a whole number between 1 and 65535 (got '${exp_port}')" >&2
+    error_handler
+fi
+
 # Saved routes reserve ports even when their containers have stopped.
-if route_targets="$(sudo grep -RhEo 'https?://(localhost|127\.0\.0\.1|\[::1\]):[0-9]+' /etc/nginx/sites-available /etc/nginx/sites-enabled /etc/nginx/conf.d)"; then
+route_dirs=()
+for dir in /etc/nginx/sites-available /etc/nginx/sites-enabled /etc/nginx/conf.d; do
+    if sudo test -d "$dir"; then
+        route_dirs+=("$dir")
+    fi
+done
+if [ "${#route_dirs[@]}" -eq 0 ]; then
+    echo "ERROR: no nginx route directories found" >&2
+    error_handler
+fi
+if route_targets="$(sudo grep -RhEo 'https?://(localhost|127\.0\.0\.1|\[::1\]):[0-9]+' "${route_dirs[@]}")"; then
     reserved_ports="$(printf '%s\n' "$route_targets" | sed -E 's/.*:([0-9]+)$/\1/')"
 elif [ "$?" -eq 1 ]; then
     reserved_ports=""
@@ -104,10 +131,7 @@ if [ $flag = "-g" ]; then
     sudo cp "../Dockerfile.$name" ./Dockerfile
     sudo cp "../.dockerignore.$name" ./.dockerignore 2>/dev/null || true
 elif [ $flag = "-s" ]; then
-    sudo echo "
-    FROM nginx:alpine
-    COPY . /usr/share/nginx/html
-    " > Dockerfile    
+    bash "$SCRIPTS_DIR/static-dockerfile.sh"
 fi
 
 sudo docker build -t $name .
@@ -130,11 +154,11 @@ fi
 if sudo docker rm -f "$name"; then
     replacement_started=true
 else
-    if ! ps_out="$(sudo docker ps --format '{{.Names}}')"; then
+    if ! ps_out="$(sudo docker ps -a --format '{{.Names}}')"; then
         error_handler
     fi
     if printf '%s\n' "$ps_out" | grep -Fxq -- "$name"; then
-        echo "ERROR: the original container is still running; aborting replacement" >&2
+        echo "ERROR: the original container still exists; aborting replacement" >&2
         error_handler
     fi
     replacement_started=true
@@ -146,6 +170,7 @@ if [ -n "$author" ]; then
 fi
 
 sudo docker run $LABEL_ARGS --memory=$max_mem --name=$name -d -p 127.0.0.1:${available_port}:$exp_port $name
+replacement_created=true
 cd ..
 cleanup_temp_files
 

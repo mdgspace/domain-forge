@@ -11,6 +11,7 @@ import { ensureTenantGrafanaOrg } from "./utils/grafana-provisioner.ts";
 import { ensureTenantAlloyPipeline } from "./utils/alloy-provisioner.ts";
 import { selectRedeployableDeployment } from "./utils/redeploy.ts";
 import { isValidSubdomain } from "./utils/subdomain.ts";
+import { normalizeContainerPort } from "./utils/deploy-port.ts";
 
 async function getSubdomains(ctx: Context) {
   const auth = await authenticateRequest(ctx);
@@ -122,6 +123,12 @@ async function addSubdomain(ctx: Context) {
 
   if (!isValidSubdomain(document.subdomain)) {
     ctx.throw(400, "Invalid subdomain format.");
+  }
+
+  // Non-static GitHub deployments depend on this port; an empty value shifts
+  // the positional arguments passed to the deployment script.
+  if (document.resource_type === "GITHUB" && document.static_content === "No" && normalizeContainerPort(document.port) === null) {
+    ctx.throw(400, "A whole-number port between 1 and 65535 is required for non-static GitHub deployments.");
   }
 
   // Encrypt the env_content using AES-GCM before saving it to MongoDB

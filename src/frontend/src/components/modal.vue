@@ -127,7 +127,19 @@ const domain = import.meta.env.VITE_APP_DOMAIN
 
             <div class="form-group">
               <label class="form-label" for="container-port">Port your app listens on inside the container</label>
-              <input id="container-port" class="form-input" v-model="port" placeholder="e.g. 3000 or 8080" />
+              <input
+                id="container-port"
+                ref="containerPort"
+                required
+                class="form-input"
+                v-model="port"
+                type="number"
+                min="1"
+                max="65535"
+                step="1"
+                inputmode="numeric"
+                placeholder="e.g. 3000 or 8080"
+              />
             </div>
 
             <div v-if="dockerfile_present === 'No'" class="form-group">
@@ -196,6 +208,7 @@ export default {
         alert('Invalid subdomain format. Use alphanumeric characters, hyphens, or dots.');
         return;
       }
+      if (this.$refs.containerPort && !this.$refs.containerPort.reportValidity()) return;
       create(this.subdomain, this.resource_type, this.resource, this.env_content, this.static_content, this.dockerfile_present, this.port, this.stack, this.build_cmds, this.enable_ci)
         .then((res) => {
           if (res === 'Submitted') {

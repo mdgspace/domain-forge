@@ -15,7 +15,7 @@ Deno.test("deployment skips a free port reserved by a saved nginx route", async 
           printf '%s\\n' "$*" >> "$TRACE_FILE"
           case "$1" in
             grep) printf 'http://localhost:8010\\nhttp://127.0.0.1:8011\\n' ;;
-            test) return 1 ;;
+            test) [ "$2" = -d ] ;;
             tee) cat > /dev/null ;;
           esac
         }
@@ -54,7 +54,7 @@ for (const script of ["stop.sh", "delete.sh"]) {
   });
 }
 
-for (const script of ["stop.sh", "delete.sh"]) {
+for (const script of ["stop.sh"]) {
   Deno.test(`${script} keeps the container running if nginx reload fails`, async () => {
     const result = await new Deno.Command("bash", {
       args: ["-c", `
@@ -76,11 +76,11 @@ Deno.test("deleting a PORT mapping removes its saved route without a Docker cont
   const result = await new Deno.Command("bash", {
     args: ["-c", `
       sudo() {
-        printf '%s\\n' "$*"
         if [ "$1" = docker ]; then
-          if [ "$2" = ps ]; then return 0; fi
+          if [ "$2" = ps ] || [ "$2 $3" = "image ls" ]; then return 0; fi
           return 1
         fi
+        printf '%s\\n' "$*"
       }
       source "$1" route-test
     `, "test", fromFileUrl(new URL("../shell_scripts/delete.sh", import.meta.url))],

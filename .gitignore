@@ -12,9 +12,6 @@ logs
 # Runtime artifacts
 docker/named_pipe/nohup.out
 docker/named_pipe/pipe
-docker/named_pipe/.deploy.lock
-docker/named_pipe/status/
-docker/named_pipe/logs/
 docker/config.alloy
 status/
 docker/grafana/jwt/
