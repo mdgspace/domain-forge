@@ -31,7 +31,10 @@ export async function getContainerHealth(ctx: Context): Promise<void> {
     }
     const author = auth.user;
 
-    const summary = await getHealthSummary(author);
+    const summary = await getHealthSummary(author).catch(error => {
+        console.error('[Health] Could not load container health:', error);
+        ctx.throw(503, "Container health is temporarily unavailable.");
+    });
     const isSuper = isSuperAdmin(author);
     let visibleContainers = summary.containers;
 
@@ -111,7 +114,10 @@ export async function getHealthDashboard(ctx: Context): Promise<void> {
     }
     const author = auth.user;
 
-    const summary = await getHealthSummary(author);
+    const summary = await getHealthSummary(author).catch(error => {
+        console.error('[Health] Could not load container health:', error);
+        ctx.throw(503, "Container health is temporarily unavailable.");
+    });
     const monitorStatus = getMonitorStatus();
     const isSuper = isSuperAdmin(author);
     let visibleContainers = summary.containers;

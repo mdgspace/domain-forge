@@ -103,7 +103,8 @@
           <span class="count-pill">{{ containers.length }} tracked</span>
         </div>
         
-        <div v-if="containers.length === 0 && !loading" class="no-containers">
+        <p v-if="healthError" role="alert" class="text-danger">{{ healthError }}</p>
+        <div v-if="containers.length === 0 && !loading && !healthError" class="no-containers">
           <div class="empty-icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="40" height="40">
               <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
@@ -264,6 +265,7 @@ export default defineComponent({
   setup() {
     const router = useRouter();
     const loading = ref(false);
+    const healthError = ref('');
     const containers = ref<Container[]>([]);
     const summary = ref<HealthSummary | null>(null);
     const username = ref<string>('');
@@ -321,9 +323,10 @@ export default defineComponent({
           headers: getAuthHeaders(),
           signal: requests.signal,
         });
+        if (!response.ok) throw new Error(`Health request failed (${response.status})`);
         const data = await response.json();
         if (requests.signal.aborted) return;
-        
+        healthError.value = '';
         containers.value = data.containers || [];
         summary.value = {
           total: data.total,
@@ -336,6 +339,7 @@ export default defineComponent({
       } catch (error) {
         if (requests.signal.aborted) return;
         console.error('Failed to fetch health data:', error);
+        healthError.value = 'Unable to refresh container health. Any displayed data may be outdated.';
       } finally {
         loading.value = false;
       }
@@ -468,18 +472,16 @@ export default defineComponent({
       }
     };
 
-    let refreshTimer: ReturnType<typeof setInterval> | undefined;
     onMounted(() => {
       void fetchUsername().then(fetchHealth);
-      refreshTimer = setInterval(fetchHealth, 5000);
     });
     onUnmounted(() => {
-      clearInterval(refreshTimer);
       requests.abort();
     });
 
     return {
       loading,
+      healthError,
       containers,
       summary,
       username,

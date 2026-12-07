@@ -99,7 +99,10 @@ export async function reconcileGrafanaUsers(): Promise<void> {
     const users = await response.json() as Array<{ login: string; isAdmin: boolean; authLabels?: string[] }>;
     for (const user of users) {
       if (!user.isAdmin && user.authLabels?.includes("JWT")) {
-        if (await ensureTenantGrafanaOrg(user.login) === null) throw new Error("Could not isolate Grafana user");
+        if (await ensureTenantGrafanaOrg(user.login) === null) {
+          console.warn(`[GrafanaProvisioner] Could not provision ${user.login}; skipping`);
+          continue;
+        }
       }
     }
     if (users.length < 100) break;

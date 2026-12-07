@@ -13,7 +13,7 @@ logs
 docker/named_pipe/nohup.out
 docker/named_pipe/pipe
 docker/config.alloy
-status/
+/docker/named_pipe/status/
 docker/grafana/jwt/
 docker/named_pipe/jwt/
 !docker/named_pipe/alloy/config.alloy

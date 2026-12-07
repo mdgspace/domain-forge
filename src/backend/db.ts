@@ -86,19 +86,15 @@ async function getMaps(author: string, isSuperAdminUser = false) {
 
 // Get all tenants and their associated subdomains
 export async function getAllTenantsWithSubdomains(): Promise<Record<string, string[]>> {
-  if (!contentMapsCollection) return {};
-  try {
-    const docs = await contentMapsCollection.find({}, { projection: { author: 1, subdomain: 1 } }).toArray();
-    const mapping: Record<string, string[]> = {};
-    for (const d of docs) {
-      if (!d.author || d.author === "not verified" || d.author === "anonymous") continue;
-      if (!mapping[d.author]) mapping[d.author] = [];
-      if (d.subdomain) mapping[d.author].push(d.subdomain);
-    }
-    return mapping;
-  } catch (_e) {
-    return {};
+  if (!contentMapsCollection) throw new Error("Deployment database is unavailable.");
+  const docs = await contentMapsCollection.find({}, { projection: { author: 1, subdomain: 1 } }).toArray();
+  const mapping: Record<string, string[]> = {};
+  for (const d of docs) {
+    if (!d.author || d.author === "not verified" || d.author === "anonymous") continue;
+    if (!mapping[d.author]) mapping[d.author] = [];
+    if (d.subdomain) mapping[d.author].push(d.subdomain);
   }
+  return mapping;
 }
 
 // Get list of subdomains owned by a specific user

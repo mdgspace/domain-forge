@@ -1,6 +1,5 @@
 #!/bin/bash
 set -o pipefail
-SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PORT_MIN=8010
 PORT_MAX=8099
 flag=$1
@@ -131,7 +130,10 @@ if [ $flag = "-g" ]; then
     sudo cp "../Dockerfile.$name" ./Dockerfile
     sudo cp "../.dockerignore.$name" ./.dockerignore 2>/dev/null || true
 elif [ $flag = "-s" ]; then
-    bash "$SCRIPTS_DIR/static-dockerfile.sh"
+    cat > Dockerfile <<'DOCKER'
+FROM nginx:alpine
+COPY . /usr/share/nginx/html
+DOCKER
 fi
 
 sudo docker build -t $name .
