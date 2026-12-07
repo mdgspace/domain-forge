@@ -5,7 +5,7 @@ import {
     type ContainerStats,
     type HealthThresholds,
 } from "./utils/container-health.ts";
-import { restartContainer } from "./utils/auto-restart.ts";
+import { restartContainer, validateContainerName } from "./utils/auto-restart.ts";
 
 const HEALTH_CHECK_INTERVAL = parseInt(Deno.env.get('HEALTH_CHECK_INTERVAL') || '30000');
 const DEBUG = Deno.env.get('HEALTH_DEBUG') === 'true';
@@ -16,7 +16,6 @@ const THRESHOLDS: HealthThresholds = {
     maxRestartCount: parseInt(Deno.env.get('MAX_RESTART_COUNT') || '5'),
 };
 
-let monitorInterval: ReturnType<typeof setInterval> | number | null = null;
 let isRunning = false;
 
 const restartAttempts = new Map<string, { count: number; lastAttempt: Date }>();
@@ -34,7 +33,7 @@ export function startHealthMonitor(): void {
     isRunning = true;
 
     checkContainerHealth();
-    monitorInterval = setInterval(checkContainerHealth, HEALTH_CHECK_INTERVAL);
+    setInterval(checkContainerHealth, HEALTH_CHECK_INTERVAL);
 }
 
 
@@ -51,6 +50,13 @@ async function checkContainerHealth(): Promise<void> {
         }
 
         for (const container of containers) {
+            const name = validateContainerName(container.name);
+            try {
+                const status = (await Deno.readTextFile(`/hostpipe/status/${name}.status`)).trim();
+                if (["STOPPING", "STOPPED", "RESTARTING", "DEPLOYING"].includes(status)) continue;
+            } catch (error) {
+                if (!(error instanceof Deno.errors.NotFound)) throw error;
+            }
             if (isUnhealthy(container, THRESHOLDS)) {
                 await handleUnhealthyContainer(container);
             } else {
@@ -113,7 +119,7 @@ async function handleUnhealthyContainer(container: ContainerStats): Promise<void
 }
 
 
-function calculateCooldown(attemptCount: number): number {
+export function calculateCooldown(attemptCount: number): number {
     const baseMs = 30000; 
     const maxMs = 600000;
     return Math.min(baseMs * Math.pow(2, attemptCount), maxMs);

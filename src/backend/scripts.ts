@@ -3,6 +3,7 @@ import dockerize, { dockerignore } from "./utils/container.ts";
 import DfContentMap from "./types/maps_interface.ts";
 import { ensureTenantAlloyPipeline } from "./utils/alloy-provisioner.ts";
 import { ensureTenantGrafanaOrg } from "./utils/grafana-provisioner.ts";
+import { normalizeContainerPort } from "./utils/deploy-port.ts";
 
 const MEMORY_LIMIT = Deno.env.get("MEMORY_LIMIT");
 
@@ -44,7 +45,11 @@ async function addScript(
   const subdomain = shellEscape(document.subdomain, "subdomain");
   const author = shellEscape(document.author || "anonymous", "author");
   const resource = shellEscape(document.resource, "resource");
-  const safePort = shellEscape(port, "port");
+  const portNumber = normalizeContainerPort(port);
+  if (document.resource_type === "GITHUB" && static_content === "No" && portNumber === null) {
+    throw new Error("[scripts] Non-static GitHub deployments require a whole-number port between 1 and 65535.");
+  }
+  const safePort = portNumber === null ? "" : String(portNumber);
   const memLimit = shellEscape(MEMORY_LIMIT || "512m", "MEMORY_LIMIT");
 
   // Ensure telemetry infrastructure is provisioned for this tenant

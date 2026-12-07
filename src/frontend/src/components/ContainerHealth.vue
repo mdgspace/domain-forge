@@ -103,7 +103,8 @@
           <span class="count-pill">{{ containers.length }} tracked</span>
         </div>
         
-        <div v-if="containers.length === 0 && !loading" class="no-containers">
+        <p v-if="healthError" role="alert" class="text-danger">{{ healthError }}</p>
+        <div v-if="containers.length === 0 && !loading && !healthError" class="no-containers">
           <div class="empty-icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="40" height="40">
               <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
@@ -182,7 +183,7 @@
               <div class="stat-item">
                 <span class="stat-label">State</span>
                 <span class="stat-number" :class="container.isHealthy ? 'text-success' : 'text-danger'">
-                  {{ container.isHealthy ? 'Passing' : 'Failing' }}
+                  {{ container.status === 'stopped' ? 'Stopped' : (container.isHealthy ? 'Passing' : 'Failing') }}
                 </span>
               </div>
             </div>
@@ -234,7 +235,7 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, ref, onMounted } from 'vue';
+import { defineComponent, ref, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import LogsModal from './LogsModal.vue';
 
@@ -264,11 +265,13 @@ export default defineComponent({
   setup() {
     const router = useRouter();
     const loading = ref(false);
+    const healthError = ref('');
     const containers = ref<Container[]>([]);
     const summary = ref<HealthSummary | null>(null);
     const username = ref<string>('');
     const showLogsModal = ref(false);
     const selectedLogSubdomain = ref('');
+    const requests = new AbortController();
 
     const BACKEND_URL = import.meta.env.VITE_APP_BACKEND || 'http://localhost:7000';
 
@@ -295,29 +298,35 @@ export default defineComponent({
           method: 'POST',
           headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
           body: JSON.stringify({ jwt_token: token, provider }),
+          signal: requests.signal,
         });
         const data = await resp.json();
+        if (requests.signal.aborted) return;
         if (data.user && data.user !== 'not verified') {
           username.value = data.user;
         } else {
           router.push('/login');
         }
       } catch (error) {
+        if (requests.signal.aborted) return;
         console.error('Failed to verify JWT:', error);
         router.push('/login');
       }
     };
 
     const fetchHealth = async () => {
-      if (!username.value) return;
+      if (!username.value || requests.signal.aborted) return;
 
       loading.value = true;
       try {
         const response = await fetch(`${BACKEND_URL}/health?user=${encodeURIComponent(username.value)}`, {
           headers: getAuthHeaders(),
+          signal: requests.signal,
         });
+        if (!response.ok) throw new Error(`Health request failed (${response.status})`);
         const data = await response.json();
-        
+        if (requests.signal.aborted) return;
+        healthError.value = '';
         containers.value = data.containers || [];
         summary.value = {
           total: data.total,
@@ -328,7 +337,9 @@ export default defineComponent({
             : 100,
         };
       } catch (error) {
+        if (requests.signal.aborted) return;
         console.error('Failed to fetch health data:', error);
+        healthError.value = 'Unable to refresh container health. Any displayed data may be outdated.';
       } finally {
         loading.value = false;
       }
@@ -374,7 +385,7 @@ export default defineComponent({
 
         const host = window.location.hostname;
         const port = import.meta.env.VITE_APP_GRAFANA_PORT || '3000';
-        const url = `http://${host}:${port}/d/container-telemetry?var-subdomain=${encodeURIComponent(subdomain)}&auth_token=${encodeURIComponent(data.token)}&kiosk=tv`;
+        const url = `http://${host}:${port}/d/container-telemetry?orgId=${encodeURIComponent(data.orgId)}&var-subdomain=${encodeURIComponent(subdomain)}&auth_token=${encodeURIComponent(data.token)}&kiosk=tv`;
 
         window.open(url, '_blank');
       } catch (err) {
@@ -461,13 +472,16 @@ export default defineComponent({
       }
     };
 
-    onMounted(async () => {
-      await fetchUsername();
-      fetchHealth();
+    onMounted(() => {
+      void fetchUsername().then(fetchHealth);
+    });
+    onUnmounted(() => {
+      requests.abort();
     });
 
     return {
       loading,
+      healthError,
       containers,
       summary,
       username,

@@ -8,6 +8,12 @@
 # Logs
 logs
 *.log
+
+# Runtime artifacts
+docker/named_pipe/nohup.out
+docker/named_pipe/pipe
+docker/config.alloy
+/docker/named_pipe/status/
 docker/grafana/jwt/
 docker/named_pipe/jwt/
 !docker/named_pipe/alloy/config.alloy
